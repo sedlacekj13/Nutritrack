@@ -1,0 +1,19 @@
+{
+  "name": "NutriTrack - Food & Water Tracker",
+  "short_name": "NutriTrack",
+  "description": "Track daily food intake, macros, water consumption, and scan barcodes.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0f172a",
+  "theme_color": "#10b981",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

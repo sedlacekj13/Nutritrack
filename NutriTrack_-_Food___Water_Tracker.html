@@ -1,0 +1,1232 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>NutriTrack - Food, Water & Barcode Tracker</title>
+    <!-- PWA Metadata & Icons -->
+    <meta name="theme-color" content="#10b981">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="NutriTrack">
+    <link rel="manifest" href="./manifest.json">
+    <link rel="icon" type="image/svg+xml" href="./icon.svg">
+    <link rel="apple-touch-icon" href="./icon.svg">
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <!-- HTML5-QRCode for Barcode Scanning -->
+    <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+    
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                    },
+                    colors: {
+                        emerald: {
+                            50: '#ecfdf5',
+                            100: '#d1fae5',
+                            500: '#10b981',
+                            600: '#059669',
+                            700: '#047857',
+                        },
+                        sky: {
+                            50: '#f0f9ff',
+                            100: '#e0f2fe',
+                            500: '#0ea5e9',
+                            600: '#0284c7',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        /* Custom animations and scrollbars */
+        body {
+            background-color: #f8fafc;
+            -webkit-tap-highlight-color: transparent;
+        }
+        
+        /* Circular Progress Ring Animation */
+        .progress-ring__circle {
+            transition: stroke-dashoffset 0.6s cubic-bezier(0.4, 0, 0.2, 1);
+            transform: rotate(-90deg);
+            transform-origin: 50% 50%;
+        }
+
+        /* Water Bottle Fill Animation */
+        .water-fill {
+            transition: height 0.7s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+
+        @keyframes wave {
+            0% { transform: translateX(0); }
+            50% { transform: translateX(-25%); }
+            100% { transform: translateX(0); }
+        }
+        
+        .water-wave {
+            animation: wave 4s ease-in-out infinite;
+        }
+
+        /* Toast notification transition */
+        .toast-enter {
+            animation: slideUp 0.3s ease-out forwards;
+        }
+        @keyframes slideUp {
+            from { transform: translate(-50%, 100%); opacity: 0; }
+            to { transform: translate(-50%, 0); opacity: 1; }
+        }
+
+        /* Hide scrollbars cleanly */
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .no-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+
+        /* Custom styling for html5-qrcode reader */
+        #reader video {
+            border-radius: 0.75rem;
+            object-fit: cover;
+            width: 100% !important;
+        }
+        #reader {
+            border: none !important;
+        }
+    </style>
+</head>
+<body class="text-slate-800 font-sans antialiased pb-24 md:pb-8">
+
+    <!-- Top Header / Navigation -->
+    <header class="bg-white border-b border-slate-200 sticky top-0 z-30">
+        <div class="max-w-4xl mx-auto px-4 h-16 flex items-center justify-between">
+            <!-- Logo -->
+            <div class="flex items-center gap-2">
+                <div class="w-9 h-9 rounded-xl bg-emerald-500 text-white flex items-center justify-center shadow-sm shadow-emerald-500/30">
+                    <i data-lucide="leaf" class="w-5 h-5"></i>
+                </div>
+                <span class="font-bold text-lg tracking-tight text-slate-900">Nutri<span class="text-emerald-600">Track</span></span>
+            </div>
+
+            <!-- Date Switcher -->
+            <div class="flex items-center gap-1 sm:gap-2 bg-slate-100 p-1 rounded-xl">
+                <button id="prev-day-btn" class="p-1.5 rounded-lg hover:bg-white hover:shadow-sm text-slate-600 transition" aria-label="Previous day">
+                    <i data-lucide="chevron-left" class="w-4 h-4"></i>
+                </button>
+                <div class="flex items-center gap-1.5 px-2 text-sm font-semibold text-slate-700 min-w-[105px] justify-center cursor-pointer" id="date-display-btn" title="Jump to Today">
+                    <i data-lucide="calendar" class="w-3.5 h-3.5 text-emerald-600"></i>
+                    <span id="current-date-label">Today</span>
+                </div>
+                <button id="next-day-btn" class="p-1.5 rounded-lg hover:bg-white hover:shadow-sm text-slate-600 transition" aria-label="Next day">
+                    <i data-lucide="chevron-right" class="w-4 h-4"></i>
+                </button>
+            </div>
+
+            <!-- Desktop Quick Actions -->
+            <div class="hidden md:flex items-center gap-2">
+                <button id="install-app-btn" onclick="triggerInstallPrompt()" class="hidden items-center gap-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200/80 text-sm font-semibold px-3 py-2 rounded-xl transition">
+                    <i data-lucide="download" class="w-4 h-4"></i>
+                    Install App
+                </button>
+                <button onclick="openScannerModal()" class="flex items-center gap-1.5 bg-slate-900 hover:bg-slate-800 text-white text-sm font-medium px-3.5 py-2 rounded-xl transition shadow-sm">
+                    <i data-lucide="scan-barcode" class="w-4 h-4"></i>
+                    Scan Barcode
+                </button>
+                <button onclick="openSettingsModal()" class="p-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-600 transition" aria-label="Settings">
+                    <i data-lucide="settings" class="w-5 h-5"></i>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Content Container -->
+    <main class="max-w-4xl mx-auto px-4 pt-6 space-y-6">
+
+        <!-- VIEW: DASHBOARD -->
+        <section id="view-dashboard" class="space-y-6">
+            
+            <!-- Summary Grid: Calories + Water -->
+            <div class="grid grid-cols-1 md:grid-cols-12 gap-5">
+                
+                <!-- Calories & Macros Card (7 cols on desktop) -->
+                <div class="md:col-span-7 bg-white rounded-2xl border border-slate-200/80 shadow-sm p-5 sm:p-6 flex flex-col justify-between">
+                    <div class="flex items-center justify-between mb-4">
+                        <h2 class="text-base font-bold text-slate-900 flex items-center gap-2">
+                            <i data-lucide="flame" class="w-4 h-4 text-emerald-500"></i>
+                            Daily Energy & Macros
+                        </h2>
+                        <button onclick="openAddFoodModal('breakfast')" class="text-xs font-semibold text-emerald-600 hover:text-emerald-700 bg-emerald-50 hover:bg-emerald-100 px-3 py-1.5 rounded-lg transition">
+                            + Log Food
+                        </button>
+                    </div>
+
+                    <div class="flex flex-col sm:flex-row items-center gap-6">
+                        <!-- Circular Calorie Gauge -->
+                        <div class="relative w-36 h-36 flex-shrink-0">
+                            <svg class="w-full h-full" viewBox="0 0 120 120">
+                                <circle cx="60" cy="60" r="52" stroke="#f1f5f9" stroke-width="10" fill="none" />
+                                <circle id="calorie-ring" class="progress-ring__circle" cx="60" cy="60" r="52" stroke="#10b981" stroke-width="10" stroke-linecap="round" fill="none" stroke-dasharray="326.72" stroke-dashoffset="326.72" />
+                            </svg>
+                            <div class="absolute inset-0 flex flex-col items-center justify-center text-center">
+                                <span id="calories-remaining" class="text-2xl font-extrabold text-slate-900 leading-none">2000</span>
+                                <span class="text-[11px] font-medium text-slate-500 mt-1" id="calories-remaining-label">Remaining</span>
+                            </div>
+                        </div>
+
+                        <!-- Calorie Stats & Macros -->
+                        <div class="flex-1 w-full space-y-4">
+                            <div class="grid grid-cols-2 gap-3 text-center sm:text-left">
+                                <div class="bg-slate-50 rounded-xl p-2.5 border border-slate-100">
+                                    <span class="text-[11px] font-medium text-slate-500 uppercase tracking-wider block">Consumed</span>
+                                    <span class="text-base font-bold text-slate-900"><span id="calories-consumed">0</span> <span class="text-xs font-normal text-slate-500">kcal</span></span>
+                                </div>
+                                <div class="bg-slate-50 rounded-xl p-2.5 border border-slate-100">
+                                    <span class="text-[11px] font-medium text-slate-500 uppercase tracking-wider block">Daily Goal</span>
+                                    <span class="text-base font-bold text-slate-900"><span id="calories-goal">2000</span> <span class="text-xs font-normal text-slate-500">kcal</span></span>
+                                </div>
+                            </div>
+
+                            <!-- Macro Progress Bars -->
+                            <div class="space-y-2.5">
+                                <!-- Protein -->
+                                <div>
+                                    <div class="flex justify-between text-xs font-medium mb-1">
+                                        <span class="text-slate-700">Protein</span>
+                                        <span class="text-slate-500"><strong id="macro-protein-current" class="text-slate-800">0</strong> / <span id="macro-protein-goal">150</span>g</span>
+                                    </div>
+                                    <div class="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
+                                        <div id="macro-protein-bar" class="h-full bg-indigo-500 rounded-full transition-all duration-500" style="width: 0%"></div>
+                                    </div>
+                                </div>
+                                <!-- Carbs -->
+                                <div>
+                                    <div class="flex justify-between text-xs font-medium mb-1">
+                                        <span class="text-slate-700">Carbs</span>
+                                        <span class="text-slate-500"><strong id="macro-carbs-current" class="text-slate-800">0</strong> / <span id="macro-carbs-goal">200</span>g</span>
+                                    </div>
+                                    <div class="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
+                                        <div id="macro-carbs-bar" class="h-full bg-amber-500 rounded-full transition-all duration-500" style="width: 0%"></div>
+                                    </div>
+                                </div>
+                                <!-- Fat -->
+                                <div>
+                                    <div class="flex justify-between text-xs font-medium mb-1">
+                                        <span class="text-slate-700">Fat</span>
+                                        <span class="text-slate-500"><strong id="macro-fat-current" class="text-slate-800">0</strong> / <span id="macro-fat-goal">65</span>g</span>
+                                    </div>
+                                    <div class="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
+                                        <div id="macro-fat-bar" class="h-full bg-rose-500 rounded-full transition-all duration-500" style="width: 0%"></div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Water Tracker Card (5 cols on desktop) -->
+                <div class="md:col-span-5 bg-white rounded-2xl border border-slate-200/80 shadow-sm p-5 sm:p-6 flex flex-col justify-between">
+                    <div class="flex items-center justify-between mb-3">
+                        <h2 class="text-base font-bold text-slate-900 flex items-center gap-2">
+                            <i data-lucide="droplets" class="w-4 h-4 text-sky-500"></i>
+                            Hydration
+                        </h2>
+                        <!-- Unit Toggle -->
+                        <div class="flex bg-slate-100 p-0.5 rounded-lg text-[11px] font-bold">
+                            <button id="unit-oz-btn" onclick="setWaterUnit('oz')" class="px-2 py-1 rounded-md transition bg-white text-sky-600 shadow-sm">OZ</button>
+                            <button id="unit-ml-btn" onclick="setWaterUnit('ml')" class="px-2 py-1 rounded-md transition text-slate-500 hover:text-slate-700">ML</button>
+                        </div>
+                    </div>
+
+                    <div class="flex items-center gap-5 my-2">
+                        <!-- Animated Water Bottle -->
+                        <div class="relative w-20 h-32 flex-shrink-0 flex flex-col items-center">
+                            <!-- Bottle Cap -->
+                            <div class="w-8 h-3 bg-slate-200 rounded-t-md border border-b-0 border-slate-300"></div>
+                            <!-- Bottle Body -->
+                            <div class="relative w-20 h-28 rounded-2xl border-2 border-slate-300 bg-slate-50 overflow-hidden shadow-inner">
+                                <!-- Water Liquid -->
+                                <div id="water-fill" class="water-fill absolute bottom-0 left-0 right-0 bg-gradient-to-t from-sky-500 to-sky-400" style="height: 0%">
+                                    <div class="water-wave absolute -top-2 left-0 w-[200%] h-3 bg-sky-300/60 rounded-[50%]"></div>
+                                </div>
+                                <!-- Measurement Ticks -->
+                                <div class="absolute inset-0 flex flex-col justify-evenly pointer-events-none px-1.5 opacity-40">
+                                    <div class="w-3 h-px bg-slate-500"></div>
+                                    <div class="w-2 h-px bg-slate-500"></div>
+                                    <div class="w-3 h-px bg-slate-500"></div>
+                                    <div class="w-2 h-px bg-slate-500"></div>
+                                </div>
+                                <!-- Percent overlay -->
+                                <div class="absolute inset-0 flex items-center justify-center">
+                                    <span id="water-percent" class="text-xs font-extrabold text-slate-800 drop-shadow-sm bg-white/70 px-1.5 py-0.5 rounded-full">0%</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Water Controls -->
+                        <div class="flex-1 space-y-3">
+                            <div>
+                                <div class="text-2xl font-extrabold text-slate-900 leading-none">
+                                    <span id="water-current">0</span> <span class="text-sm font-semibold text-slate-500" id="water-unit-label">oz</span>
+                                </div>
+                                <div class="text-xs text-slate-500 mt-1">
+                                    of <span id="water-goal">64</span> <span id="water-goal-unit-label">oz</span> daily goal
+                                </div>
+                            </div>
+
+                            <!-- Quick Add Buttons -->
+                            <div class="grid grid-cols-2 gap-2">
+                                <button onclick="addWater('small')" class="bg-sky-50 hover:bg-sky-100 text-sky-700 font-semibold text-xs py-2 px-2.5 rounded-xl border border-sky-200/60 transition flex items-center justify-center gap-1 active:scale-95">
+                                    <i data-lucide="plus" class="w-3.5 h-3.5"></i> <span id="water-btn-small">8 oz</span>
+                                </button>
+                                <button onclick="addWater('large')" class="bg-sky-500 hover:bg-sky-600 text-white font-semibold text-xs py-2 px-2.5 rounded-xl shadow-sm shadow-sky-500/20 transition flex items-center justify-center gap-1 active:scale-95">
+                                    <i data-lucide="plus" class="w-3.5 h-3.5"></i> <span id="water-btn-large">16 oz</span>
+                                </button>
+                            </div>
+                            <div class="flex gap-2">
+                                <button onclick="promptCustomWater()" class="flex-1 text-[11px] font-medium text-slate-600 hover:bg-slate-100 py-1.5 rounded-lg border border-slate-200 transition">
+                                    Custom
+                                </button>
+                                <button onclick="undoWater()" class="px-3 text-[11px] font-medium text-slate-500 hover:text-rose-600 hover:bg-rose-50 py-1.5 rounded-lg border border-slate-200 transition flex items-center gap-1" title="Subtract last cup">
+                                    <i data-lucide="undo-2" class="w-3.5 h-3.5"></i> Undo
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Prominent Mobile Barcode Scanner Banner -->
+            <div class="md:hidden bg-slate-900 rounded-2xl p-4 flex items-center justify-between text-white shadow-sm">
+                <div class="flex items-center gap-3">
+                    <div class="w-10 h-10 rounded-xl bg-emerald-500/20 text-emerald-400 flex items-center justify-center">
+                        <i data-lucide="scan-barcode" class="w-5 h-5"></i>
+                    </div>
+                    <div>
+                        <h3 class="font-bold text-sm">Quick Barcode Scan</h3>
+                        <p class="text-xs text-slate-400">Scan any packaged food item</p>
+                    </div>
+                </div>
+                <button onclick="openScannerModal()" class="bg-emerald-500 hover:bg-emerald-400 text-white font-semibold text-xs px-4 py-2.5 rounded-xl transition active:scale-95">
+                    Scan
+                </button>
+            </div>
+
+            <!-- Meal Sections -->
+            <div class="space-y-4">
+                <div class="flex items-center justify-between">
+                    <h2 class="text-lg font-bold text-slate-900">Today's Meals</h2>
+                </div>
+                
+                <div id="meals-container" class="grid grid-cols-1 gap-4">
+                    <!-- Meal cards injected by JS -->
+                </div>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- Mobile Bottom Navigation -->
+    <nav class="md:hidden fixed bottom-0 left-0 right-0 bg-white border-t border-slate-200 z-30 pb-safe">
+        <div class="grid grid-cols-3 h-16">
+            <button onclick="window.scrollTo({top: 0, behavior: 'smooth'})" class="flex flex-col items-center justify-center gap-1 text-emerald-600">
+                <i data-lucide="layout-dashboard" class="w-5 h-5"></i>
+                <span class="text-[11px] font-semibold">Dashboard</span>
+            </button>
+            <button onclick="openScannerModal()" class="flex flex-col items-center justify-center gap-1 text-slate-500 hover:text-slate-900">
+                <div class="w-11 h-11 -mt-5 bg-slate-900 text-white rounded-full flex items-center justify-center shadow-lg border-4 border-white">
+                    <i data-lucide="scan-barcode" class="w-5 h-5"></i>
+                </div>
+                <span class="text-[11px] font-medium -mt-0.5">Scan</span>
+            </button>
+            <button onclick="openSettingsModal()" class="flex flex-col items-center justify-center gap-1 text-slate-500 hover:text-slate-900">
+                <i data-lucide="settings" class="w-5 h-5"></i>
+                <span class="text-[11px] font-medium">Goals</span>
+            </button>
+        </div>
+    </nav>
+
+    <!-- ================= MODALS ================= -->
+
+    <!-- 1. Add Food Modal -->
+    <div id="add-food-modal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 hidden items-end sm:items-center justify-center p-0 sm:p-4">
+        <div class="bg-white w-full sm:max-w-lg rounded-t-3xl sm:rounded-2xl shadow-xl overflow-hidden flex flex-col max-h-[90vh]">
+            <!-- Header -->
+            <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+                <h3 class="font-bold text-slate-900 text-lg">Add Food</h3>
+                <button onclick="closeAddFoodModal()" class="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <!-- Tabs -->
+            <div class="flex border-b border-slate-100 px-5 pt-2 gap-4">
+                <button id="tab-search-btn" onclick="switchFoodModalTab('search')" class="pb-2.5 text-sm font-semibold border-b-2 border-emerald-500 text-emerald-600 transition">Search Database</button>
+                <button id="tab-custom-btn" onclick="switchFoodModalTab('custom')" class="pb-2.5 text-sm font-semibold border-b-2 border-transparent text-slate-500 hover:text-slate-700 transition">Custom Entry</button>
+            </div>
+
+            <!-- Meal Category Selector (Shared) -->
+            <div class="px-5 py-3 bg-slate-50 border-b border-slate-100 flex items-center justify-between gap-2">
+                <label class="text-xs font-semibold text-slate-600 uppercase tracking-wider">Add to:</label>
+                <select id="food-meal-select" class="bg-white border border-slate-200 rounded-lg px-3 py-1.5 text-sm font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                    <option value="breakfast">Breakfast</option>
+                    <option value="lunch">Lunch</option>
+                    <option value="dinner">Dinner</option>
+                    <option value="snacks">Snacks</option>
+                </select>
+            </div>
+
+            <!-- Body -->
+            <div class="p-5 overflow-y-auto flex-1">
+                
+                <!-- Tab: Search -->
+                <div id="food-tab-search" class="space-y-4">
+                    <div class="flex gap-2">
+                        <div class="relative flex-1">
+                            <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"></i>
+                            <input type="text" id="food-search-input" oninput="renderSearchResults()" placeholder="Search apple, eggs, chicken..." class="w-full pl-9 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:bg-white transition">
+                        </div>
+                        <button onclick="closeAddFoodModal(); openScannerModal();" class="px-3.5 bg-slate-900 text-white rounded-xl hover:bg-slate-800 transition flex items-center justify-center" title="Scan Barcode">
+                            <i data-lucide="scan-barcode" class="w-5 h-5"></i>
+                        </button>
+                    </div>
+
+                    <div id="search-results-list" class="space-y-2 max-h-[45vh] overflow-y-auto pr-1">
+                        <!-- Food items injected by JS -->
+                    </div>
+                </div>
+
+                <!-- Tab: Custom Food Form -->
+                <form id="food-tab-custom" class="hidden space-y-4" onsubmit="submitCustomFood(event)">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-600 mb-1">Food Name *</label>
+                        <input type="text" id="custom-name" required placeholder="e.g., Greek Yogurt Parfait" class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                    </div>
+                    <div class="grid grid-cols-2 gap-3">
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-600 mb-1">Calories (kcal) *</label>
+                            <input type="number" id="custom-calories" required min="0" step="1" placeholder="250" class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-600 mb-1">Serving Size</label>
+                            <input type="text" id="custom-serving" placeholder="e.g., 1 cup (170g)" class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                        </div>
+                    </div>
+                    <div class="grid grid-cols-3 gap-3">
+                        <div>
+                            <label class="block text-xs font-semibold text-indigo-600 mb-1">Protein (g)</label>
+                            <input type="number" id="custom-protein" min="0" step="0.1" value="0" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold text-amber-600 mb-1">Carbs (g)</label>
+                            <input type="number" id="custom-carbs" min="0" step="0.1" value="0" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-amber-500">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold text-rose-600 mb-1">Fat (g)</label>
+                            <input type="number" id="custom-fat" min="0" step="0.1" value="0" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-rose-500">
+                        </div>
+                    </div>
+                    <button type="submit" class="w-full bg-emerald-500 hover:bg-emerald-600 text-white font-bold py-3 rounded-xl transition shadow-sm shadow-emerald-500/20">
+                        Save Food to Log
+                    </button>
+                </form>
+
+            </div>
+        </div>
+    </div>
+
+    <!-- 2. Barcode Scanner Modal -->
+    <div id="scanner-modal" class="fixed inset-0 bg-slate-900/75 backdrop-blur-sm z-50 hidden items-center justify-center p-4">
+        <div class="bg-white w-full max-w-md rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
+            <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+                <h3 class="font-bold text-slate-900 flex items-center gap-2">
+                    <i data-lucide="scan-barcode" class="w-5 h-5 text-emerald-500"></i>
+                    Barcode Scanner
+                </h3>
+                <button onclick="closeScannerModal()" class="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <div class="p-5 overflow-y-auto space-y-4">
+                <!-- Camera viewport -->
+                <div class="bg-slate-900 rounded-xl overflow-hidden relative min-h-[200px] flex flex-col items-center justify-center text-white">
+                    <div id="reader" class="w-full"></div>
+                    <div id="scanner-status" class="text-xs text-slate-300 p-3 text-center">
+                        Starting camera... Allow camera access to scan a product barcode.
+                    </div>
+                </div>
+
+                <!-- Manual Barcode Input -->
+                <div class="space-y-2">
+                    <label class="block text-xs font-semibold text-slate-600">Or enter barcode manually (UPC / EAN):</label>
+                    <div class="flex gap-2">
+                        <input type="text" id="manual-barcode-input" placeholder="e.g. 049000006346" class="flex-1 px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                        <button onclick="handleManualBarcode()" class="bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold px-4 py-2 rounded-xl transition">
+                            Lookup
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Quick Test Barcodes -->
+                <div class="bg-slate-50 rounded-xl p-3 border border-slate-200/70">
+                    <p class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-2">Quick Test Products (Open Food Facts)</p>
+                    <div class="flex flex-wrap gap-1.5">
+                        <button onclick="lookupBarcode('049000006346')" class="text-xs bg-white border border-slate-200 hover:border-emerald-400 hover:text-emerald-700 px-2.5 py-1.5 rounded-lg transition font-medium">Coca-Cola</button>
+                        <button onclick="lookupBarcode('0016000275287')" class="text-xs bg-white border border-slate-200 hover:border-emerald-400 hover:text-emerald-700 px-2.5 py-1.5 rounded-lg transition font-medium">Cheerios</button>
+                        <button onclick="lookupBarcode('3017620422003')" class="text-xs bg-white border border-slate-200 hover:border-emerald-400 hover:text-emerald-700 px-2.5 py-1.5 rounded-lg transition font-medium">Nutella</button>
+                    </div>
+                </div>
+
+                <!-- Lookup Result Feedback -->
+                <div id="barcode-result" class="hidden rounded-xl border border-emerald-200 bg-emerald-50 p-4 space-y-2">
+                    <!-- Populated via JS -->
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 3. Settings / Goals Modal -->
+    <div id="settings-modal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 hidden items-center justify-center p-4">
+        <div class="bg-white w-full max-w-md rounded-2xl shadow-xl overflow-hidden">
+            <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+                <h3 class="font-bold text-slate-900 text-lg flex items-center gap-2">
+                    <i data-lucide="target" class="w-5 h-5 text-emerald-500"></i>
+                    Daily Goals
+                </h3>
+                <button onclick="closeSettingsModal()" class="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+            <form class="p-5 space-y-4" onsubmit="saveSettings(event)">
+                <div>
+                    <label class="block text-xs font-semibold text-slate-600 mb-1">Daily Calorie Goal (kcal)</label>
+                    <input type="number" id="goal-calories" required min="500" max="10000" class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                </div>
+                <div class="grid grid-cols-3 gap-3">
+                    <div>
+                        <label class="block text-xs font-semibold text-indigo-600 mb-1">Protein (g)</label>
+                        <input type="number" id="goal-protein" required min="0" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-amber-600 mb-1">Carbs (g)</label>
+                        <input type="number" id="goal-carbs" required min="0" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-amber-500">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-rose-600 mb-1">Fat (g)</label>
+                        <input type="number" id="goal-fat" required min="0" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-rose-500">
+                    </div>
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-sky-600 mb-1">Daily Water Goal (<span id="settings-water-unit">oz</span>)</label>
+                    <input type="number" id="goal-water" required min="1" class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-sky-500">
+                </div>
+                <button type="submit" class="w-full bg-emerald-500 hover:bg-emerald-600 text-white font-bold py-3 rounded-xl transition shadow-sm">
+                    Save Goals
+                </button>
+                <button type="button" id="settings-install-btn" onclick="triggerInstallPrompt()" class="hidden w-full bg-slate-900 hover:bg-slate-800 text-white font-semibold py-2.5 rounded-xl transition items-center justify-center gap-2">
+                    <i data-lucide="download" class="w-4 h-4"></i>
+                    Install NutriTrack App
+                </button>
+            </form>
+        </div>
+    </div>
+
+    <!-- Custom Water Modal (instead of prompt) -->
+    <div id="custom-water-modal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 hidden items-center justify-center p-4">
+        <div class="bg-white w-full max-w-xs rounded-2xl shadow-xl p-5 space-y-4">
+            <h3 class="font-bold text-slate-900">Add Custom Water</h3>
+            <div>
+                <label class="text-xs font-semibold text-slate-600 block mb-1">Amount (<span id="custom-water-unit">oz</span>)</label>
+                <input type="number" id="custom-water-input" min="1" step="1" placeholder="e.g. 12" class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-sky-500">
+            </div>
+            <div class="flex gap-2">
+                <button onclick="closeCustomWaterModal()" class="flex-1 py-2 rounded-xl border border-slate-200 text-sm font-medium text-slate-600 hover:bg-slate-50">Cancel</button>
+                <button onclick="submitCustomWater()" class="flex-1 py-2 rounded-xl bg-sky-500 hover:bg-sky-600 text-sm font-semibold text-white">Add</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Toast Notification -->
+    <div id="toast" class="fixed bottom-20 md:bottom-6 left-1/2 -translate-x-1/2 bg-slate-900 text-white text-sm font-medium px-4 py-2.5 rounded-xl shadow-lg hidden items-center gap-2 z-50">
+        <i data-lucide="check-circle-2" class="w-4 h-4 text-emerald-400"></i>
+        <span id="toast-message">Saved!</span>
+    </div>
+
+    <!-- ================= APPLICATION LOGIC ================= -->
+    <script>
+        // Built-in Common Food Database
+        const COMMON_FOODS = [
+            { name: "Apple (Medium)", calories: 95, protein: 0.5, carbs: 25, fat: 0.3, serving: "1 medium (182g)" },
+            { name: "Banana (Medium)", calories: 105, protein: 1.3, carbs: 27, fat: 0.4, serving: "1 medium (118g)" },
+            { name: "Boiled Eggs (2 Large)", calories: 155, protein: 12.6, carbs: 1.1, fat: 10.6, serving: "2 eggs" },
+            { name: "Oatmeal (Cooked)", calories: 158, protein: 6, carbs: 27, fat: 3, serving: "1 cup" },
+            { name: "Greek Yogurt (Plain, Nonfat)", calories: 100, protein: 17, carbs: 6, fat: 0.7, serving: "170g" },
+            { name: "Grilled Chicken Breast", calories: 165, protein: 31, carbs: 0, fat: 3.6, serving: "100g" },
+            { name: "Brown Rice (Cooked)", calories: 216, protein: 5, carbs: 45, fat: 1.8, serving: "1 cup" },
+            { name: "Salmon Fillet (Baked)", calories: 206, protein: 22, carbs: 0, fat: 12, serving: "100g" },
+            { name: "Avocado (Half)", calories: 120, protein: 1.5, carbs: 6, fat: 11, serving: "1/2 fruit" },
+            { name: "Almonds", calories: 164, protein: 6, carbs: 6, fat: 14, serving: "1 oz (28g)" },
+            { name: "Whole Wheat Toast", calories: 82, protein: 4, carbs: 14, fat: 1.1, serving: "1 slice" },
+            { name: "Peanut Butter", calories: 188, protein: 8, carbs: 6, fat: 16, serving: "2 tbsp (32g)" },
+            { name: "Broccoli (Steamed)", calories: 55, protein: 3.7, carbs: 11, fat: 0.6, serving: "1 cup" },
+            { name: "Whey Protein Shake", calories: 120, protein: 24, carbs: 3, fat: 1, serving: "1 scoop" },
+            { name: "Cheddar Cheese", calories: 114, protein: 7, carbs: 0.4, fat: 9.4, serving: "1 oz (28g)" },
+            { name: "Sweet Potato (Baked)", calories: 103, protein: 2.3, carbs: 24, fat: 0.2, serving: "1 medium" }
+        ];
+
+        const MEAL_CONFIG = [
+            { id: 'breakfast', label: 'Breakfast', icon: 'sunrise', color: 'text-amber-500 bg-amber-50' },
+            { id: 'lunch', label: 'Lunch', icon: 'sun', color: 'text-emerald-500 bg-emerald-50' },
+            { id: 'dinner', label: 'Dinner', icon: 'moon', color: 'text-indigo-500 bg-indigo-50' },
+            { id: 'snacks', label: 'Snacks', icon: 'cookie', color: 'text-rose-500 bg-rose-50' }
+        ];
+
+        // State Management
+        let currentDate = getTodayKey();
+        let html5QrcodeScanner = null;
+        let lastScannedProduct = null;
+
+        let appState = loadState();
+
+        function getTodayKey() {
+            const d = new Date();
+            return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+        }
+
+        function formatDisplayDate(dateKey) {
+            const today = getTodayKey();
+            if (dateKey === today) return 'Today';
+            const [y, m, d] = dateKey.split('-').map(Number);
+            const dateObj = new Date(y, m - 1, d);
+            return dateObj.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+        }
+
+        function loadState() {
+            try {
+                const raw = localStorage.getItem('nutritrack_state_v1');
+                if (raw) return JSON.parse(raw);
+            } catch (e) {
+                console.error("Failed to load localStorage", e);
+            }
+            return {
+                goals: {
+                    calories: 2000,
+                    protein: 150,
+                    carbs: 200,
+                    fat: 65,
+                    waterOz: 64
+                },
+                waterUnit: 'oz', // 'oz' or 'ml'
+                logs: {} // keyed by YYYY-MM-DD
+            };
+        }
+
+        function saveState() {
+            try {
+                localStorage.setItem('nutritrack_state_v1', JSON.stringify(appState));
+            } catch (e) {
+                console.error("Failed to save localStorage", e);
+            }
+        }
+
+        function ensureDayLog(dateKey) {
+            if (!appState.logs[dateKey]) {
+                appState.logs[dateKey] = {
+                    foods: [], // { id, meal, name, calories, protein, carbs, fat, serving, qty }
+                    waterOz: 0,
+                    waterHistory: []
+                };
+            }
+            return appState.logs[dateKey];
+        }
+
+        // Toast Helper
+        function showToast(msg) {
+            const toast = document.getElementById('toast');
+            document.getElementById('toast-message').textContent = msg;
+            toast.classList.remove('hidden');
+            toast.classList.add('flex', 'toast-enter');
+            setTimeout(() => {
+                toast.classList.add('hidden');
+                toast.classList.remove('flex', 'toast-enter');
+            }, 2600);
+        }
+
+        // Date Switching
+        document.getElementById('prev-day-btn').addEventListener('click', () => changeDate(-1));
+        document.getElementById('next-day-btn').addEventListener('click', () => changeDate(1));
+        document.getElementById('date-display-btn').addEventListener('click', () => {
+            currentDate = getTodayKey();
+            renderAll();
+        });
+
+        function changeDate(offsetDays) {
+            const [y, m, d] = currentDate.split('-').map(Number);
+            const dateObj = new Date(y, m - 1, d + offsetDays);
+            currentDate = `${dateObj.getFullYear()}-${String(dateObj.getMonth() + 1).padStart(2, '0')}-${String(dateObj.getDate()).padStart(2, '0')}`;
+            renderAll();
+        }
+
+        // Rendering Functions
+        function renderAll() {
+            document.getElementById('current-date-label').textContent = formatDisplayDate(currentDate);
+            const dayLog = ensureDayLog(currentDate);
+
+            // Totals
+            let totalCal = 0, totalP = 0, totalC = 0, totalF = 0;
+            dayLog.foods.forEach(item => {
+                const q = item.qty || 1;
+                totalCal += item.calories * q;
+                totalP += (item.protein || 0) * q;
+                totalC += (item.carbs || 0) * q;
+                totalF += (item.fat || 0) * q;
+            });
+
+            totalCal = Math.round(totalCal);
+            totalP = Math.round(totalP);
+            totalC = Math.round(totalC);
+            totalF = Math.round(totalF);
+
+            const goalCal = appState.goals.calories;
+            const remaining = goalCal - totalCal;
+
+            document.getElementById('calories-consumed').textContent = totalCal;
+            document.getElementById('calories-goal').textContent = goalCal;
+            
+            const remEl = document.getElementById('calories-remaining');
+            const remLabel = document.getElementById('calories-remaining-label');
+            const ring = document.getElementById('calorie-ring');
+            const circumference = 326.72; // 2 * pi * 52
+
+            if (remaining >= 0) {
+                remEl.textContent = remaining;
+                remEl.classList.remove('text-rose-500');
+                remEl.classList.add('text-slate-900');
+                remLabel.textContent = 'Remaining';
+                ring.setAttribute('stroke', '#10b981');
+            } else {
+                remEl.textContent = Math.abs(remaining);
+                remEl.classList.add('text-rose-500');
+                remEl.classList.remove('text-slate-900');
+                remLabel.textContent = 'Over Goal';
+                ring.setAttribute('stroke', '#f43f5e');
+            }
+
+            const pct = Math.min(1, goalCal > 0 ? totalCal / goalCal : 0);
+            ring.style.strokeDashoffset = circumference - (pct * circumference);
+
+            // Macros
+            updateMacroUI('protein', totalP, appState.goals.protein);
+            updateMacroUI('carbs', totalC, appState.goals.carbs);
+            updateMacroUI('fat', totalF, appState.goals.fat);
+
+            // Water
+            renderWaterUI(dayLog);
+
+            // Meals
+            renderMealsUI(dayLog);
+
+            // Refresh Lucide icons
+            lucide.createIcons();
+        }
+
+        function updateMacroUI(name, current, goal) {
+            document.getElementById(`macro-${name}-current`).textContent = current;
+            document.getElementById(`macro-${name}-goal`).textContent = goal;
+            const pct = Math.min(100, goal > 0 ? (current / goal) * 100 : 0);
+            document.getElementById(`macro-${name}-bar`).style.width = `${pct}%`;
+        }
+
+        // Water Tracking
+        const OZ_TO_ML = 29.5735;
+
+        function setWaterUnit(unit) {
+            appState.waterUnit = unit;
+            saveState();
+            renderWaterUI(ensureDayLog(currentDate));
+        }
+
+        function renderWaterUI(dayLog) {
+            const isMl = appState.waterUnit === 'ml';
+            const btnOz = document.getElementById('unit-oz-btn');
+            const btnMl = document.getElementById('unit-ml-btn');
+
+            if (isMl) {
+                btnMl.className = "px-2 py-1 rounded-md transition bg-white text-sky-600 shadow-sm";
+                btnOz.className = "px-2 py-1 rounded-md transition text-slate-500 hover:text-slate-700";
+                document.getElementById('water-unit-label').textContent = 'ml';
+                document.getElementById('water-goal-unit-label').textContent = 'ml';
+                document.getElementById('water-btn-small').textContent = '250 ml';
+                document.getElementById('water-btn-large').textContent = '500 ml';
+                document.getElementById('water-current').textContent = Math.round(dayLog.waterOz * OZ_TO_ML);
+                document.getElementById('water-goal').textContent = Math.round(appState.goals.waterOz * OZ_TO_ML);
+            } else {
+                btnOz.className = "px-2 py-1 rounded-md transition bg-white text-sky-600 shadow-sm";
+                btnMl.className = "px-2 py-1 rounded-md transition text-slate-500 hover:text-slate-700";
+                document.getElementById('water-unit-label').textContent = 'oz';
+                document.getElementById('water-goal-unit-label').textContent = 'oz';
+                document.getElementById('water-btn-small').textContent = '8 oz';
+                document.getElementById('water-btn-large').textContent = '16 oz';
+                document.getElementById('water-current').textContent = Math.round(dayLog.waterOz);
+                document.getElementById('water-goal').textContent = Math.round(appState.goals.waterOz);
+            }
+
+            const pct = Math.min(100, appState.goals.waterOz > 0 ? (dayLog.waterOz / appState.goals.waterOz) * 100 : 0);
+            document.getElementById('water-fill').style.height = `${pct}%`;
+            document.getElementById('water-percent').textContent = `${Math.round(pct)}%`;
+        }
+
+        function addWater(size) {
+            const dayLog = ensureDayLog(currentDate);
+            let addOz = 0;
+            if (appState.waterUnit === 'ml') {
+                addOz = (size === 'small' ? 250 : 500) / OZ_TO_ML;
+            } else {
+                addOz = size === 'small' ? 8 : 16;
+            }
+            dayLog.waterOz += addOz;
+            dayLog.waterHistory.push(addOz);
+            saveState();
+            renderWaterUI(dayLog);
+            showToast("Water logged!");
+        }
+
+        function undoWater() {
+            const dayLog = ensureDayLog(currentDate);
+            if (dayLog.waterHistory && dayLog.waterHistory.length > 0) {
+                const last = dayLog.waterHistory.pop();
+                dayLog.waterOz = Math.max(0, dayLog.waterOz - last);
+                saveState();
+                renderWaterUI(dayLog);
+                showToast("Undid last water entry");
+            }
+        }
+
+        function promptCustomWater() {
+            document.getElementById('custom-water-unit').textContent = appState.waterUnit;
+            document.getElementById('custom-water-input').value = '';
+            const m = document.getElementById('custom-water-modal');
+            m.classList.remove('hidden');
+            m.classList.add('flex');
+        }
+
+        function closeCustomWaterModal() {
+            const m = document.getElementById('custom-water-modal');
+            m.classList.add('hidden');
+            m.classList.remove('flex');
+        }
+
+        function submitCustomWater() {
+            const val = parseFloat(document.getElementById('custom-water-input').value);
+            if (!val || val <= 0) return;
+            const dayLog = ensureDayLog(currentDate);
+            const addOz = appState.waterUnit === 'ml' ? val / OZ_TO_ML : val;
+            dayLog.waterOz += addOz;
+            dayLog.waterHistory.push(addOz);
+            saveState();
+            renderWaterUI(dayLog);
+            closeCustomWaterModal();
+            showToast("Custom water logged!");
+        }
+
+        // Meals Rendering
+        function renderMealsUI(dayLog) {
+            const container = document.getElementById('meals-container');
+            container.innerHTML = '';
+
+            MEAL_CONFIG.forEach(meal => {
+                const items = dayLog.foods.filter(f => f.meal === meal.id);
+                const mealCalories = Math.round(items.reduce((acc, f) => acc + (f.calories * (f.qty || 1)), 0));
+
+                const card = document.createElement('div');
+                card.className = "bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden";
+
+                let itemsHtml = '';
+                if (items.length === 0) {
+                    itemsHtml = `<div class="px-5 py-4 text-xs text-slate-400 italic">No foods logged yet.</div>`;
+                } else {
+                    itemsHtml = `<div class="divide-y divide-slate-100">` + items.map(item => `
+                        <div class="px-5 py-3 flex items-center justify-between gap-3 hover:bg-slate-50/70 transition">
+                            <div class="min-w-0 flex-1">
+                                <div class="text-sm font-semibold text-slate-800 truncate">${item.name}</div>
+                                <div class="text-xs text-slate-500 flex flex-wrap items-center gap-x-2 mt-0.5">
+                                    <span>${item.serving || '1 serving'}</span>
+                                    <span class="text-slate-300">•</span>
+                                    <span class="text-indigo-600/90 font-medium">${Math.round(item.protein * item.qty)}g P</span>
+                                    <span class="text-amber-600/90 font-medium">${Math.round(item.carbs * item.qty)}g C</span>
+                                    <span class="text-rose-600/90 font-medium">${Math.round(item.fat * item.qty)}g F</span>
+                                </div>
+                            </div>
+                            <div class="flex items-center gap-3 flex-shrink-0">
+                                <!-- Quantity Steppers -->
+                                <div class="flex items-center bg-slate-100 rounded-lg p-0.5">
+                                    <button onclick="updateItemQty('${item.id}', -0.5)" class="w-6 h-6 flex items-center justify-center rounded-md hover:bg-white text-slate-600 font-bold text-xs">-</button>
+                                    <span class="text-xs font-bold text-slate-700 w-7 text-center">${item.qty}</span>
+                                    <button onclick="updateItemQty('${item.id}', 0.5)" class="w-6 h-6 flex items-center justify-center rounded-md hover:bg-white text-slate-600 font-bold text-xs">+</button>
+                                </div>
+                                <div class="text-right min-w-[48px]">
+                                    <span class="text-sm font-bold text-slate-900">${Math.round(item.calories * item.qty)}</span>
+                                    <span class="text-[10px] text-slate-400 block -mt-0.5">kcal</span>
+                                </div>
+                                <button onclick="deleteFoodItem('${item.id}')" class="text-slate-300 hover:text-rose-500 transition p-1" aria-label="Delete item">
+                                    <i data-lucide="trash-2" class="w-4 h-4"></i>
+                                </button>
+                            </div>
+                        </div>
+                    `).join('') + `</div>`;
+                }
+
+                card.innerHTML = `
+                    <div class="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between bg-slate-50/40">
+                        <div class="flex items-center gap-2.5">
+                            <div class="w-8 h-8 rounded-xl flex items-center justify-center ${meal.color}">
+                                <i data-lucide="${meal.icon}" class="w-4 h-4"></i>
+                            </div>
+                            <div>
+                                <h3 class="font-bold text-slate-900 text-sm">${meal.label}</h3>
+                                <span class="text-xs font-medium text-slate-500">${mealCalories} kcal</span>
+                            </div>
+                        </div>
+                        <button onclick="openAddFoodModal('${meal.id}')" class="text-xs font-semibold text-emerald-600 hover:bg-emerald-50 px-3 py-1.5 rounded-lg border border-emerald-200/70 transition flex items-center gap-1">
+                            <i data-lucide="plus" class="w-3.5 h-3.5"></i> Add
+                        </button>
+                    </div>
+                    ${itemsHtml}
+                `;
+                container.appendChild(card);
+            });
+        }
+
+        function updateItemQty(id, delta) {
+            const dayLog = ensureDayLog(currentDate);
+            const item = dayLog.foods.find(f => f.id === id);
+            if (!item) return;
+            const newQty = Math.max(0.5, Math.round((item.qty + delta) * 10) / 10);
+            item.qty = newQty;
+            saveState();
+            renderAll();
+        }
+
+        function deleteFoodItem(id) {
+            const dayLog = ensureDayLog(currentDate);
+            dayLog.foods = dayLog.foods.filter(f => f.id !== id);
+            saveState();
+            renderAll();
+            showToast("Food removed");
+        }
+
+        // Add Food Modal
+        function openAddFoodModal(mealId = 'breakfast') {
+            document.getElementById('food-meal-select').value = mealId;
+            document.getElementById('food-search-input').value = '';
+            switchFoodModalTab('search');
+            renderSearchResults();
+            const m = document.getElementById('add-food-modal');
+            m.classList.remove('hidden');
+            m.classList.add('flex');
+        }
+
+        function closeAddFoodModal() {
+            const m = document.getElementById('add-food-modal');
+            m.classList.add('hidden');
+            m.classList.remove('flex');
+        }
+
+        function switchFoodModalTab(tab) {
+            const searchTab = document.getElementById('food-tab-search');
+            const customTab = document.getElementById('food-tab-custom');
+            const btnSearch = document.getElementById('tab-search-btn');
+            const btnCustom = document.getElementById('tab-custom-btn');
+
+            if (tab === 'search') {
+                searchTab.classList.remove('hidden');
+                customTab.classList.add('hidden');
+                btnSearch.className = "pb-2.5 text-sm font-semibold border-b-2 border-emerald-500 text-emerald-600 transition";
+                btnCustom.className = "pb-2.5 text-sm font-semibold border-b-2 border-transparent text-slate-500 hover:text-slate-700 transition";
+            } else {
+                searchTab.classList.add('hidden');
+                customTab.classList.remove('hidden');
+                btnCustom.className = "pb-2.5 text-sm font-semibold border-b-2 border-emerald-500 text-emerald-600 transition";
+                btnSearch.className = "pb-2.5 text-sm font-semibold border-b-2 border-transparent text-slate-500 hover:text-slate-700 transition";
+            }
+        }
+
+        function renderSearchResults() {
+            const query = document.getElementById('food-search-input').value.toLowerCase().trim();
+            const list = document.getElementById('search-results-list');
+            const filtered = COMMON_FOODS.filter(f => f.name.toLowerCase().includes(query));
+
+            if (filtered.length === 0) {
+                list.innerHTML = `<p class="text-sm text-slate-400 text-center py-6">No matching foods found. Try the Custom Entry tab!</p>`;
+                return;
+            }
+
+            list.innerHTML = filtered.map((f, idx) => `
+                <div class="flex items-center justify-between p-3 rounded-xl border border-slate-200/70 hover:border-emerald-300 hover:bg-emerald-50/30 transition">
+                    <div>
+                        <div class="text-sm font-semibold text-slate-800">${f.name}</div>
+                        <div class="text-xs text-slate-500">${f.serving} • ${f.calories} kcal (P:${f.protein}g C:${f.carbs}g F:${f.fat}g)</div>
+                    </div>
+                    <button onclick='logFoodObject(${JSON.stringify(f).replace(/'/g, "&apos;")})' class="w-8 h-8 rounded-lg bg-emerald-100 hover:bg-emerald-500 text-emerald-700 hover:text-white flex items-center justify-center transition">
+                        <i data-lucide="plus" class="w-4 h-4"></i>
+                    </button>
+                </div>
+            `).join('');
+            lucide.createIcons();
+        }
+
+        function logFoodObject(food, mealOverride = null) {
+            const meal = mealOverride || document.getElementById('food-meal-select').value;
+            const dayLog = ensureDayLog(currentDate);
+            dayLog.foods.push({
+                id: 'f_' + Date.now() + Math.random().toString(36).slice(2, 6),
+                meal: meal,
+                name: food.name,
+                calories: Number(food.calories) || 0,
+                protein: Number(food.protein) || 0,
+                carbs: Number(food.carbs) || 0,
+                fat: Number(food.fat) || 0,
+                serving: food.serving || '1 serving',
+                qty: 1
+            });
+            saveState();
+            renderAll();
+            closeAddFoodModal();
+            showToast(`Added ${food.name}`);
+        }
+
+        function submitCustomFood(e) {
+            e.preventDefault();
+            const food = {
+                name: document.getElementById('custom-name').value.trim(),
+                calories: parseFloat(document.getElementById('custom-calories').value) || 0,
+                serving: document.getElementById('custom-serving').value.trim() || '1 serving',
+                protein: parseFloat(document.getElementById('custom-protein').value) || 0,
+                carbs: parseFloat(document.getElementById('custom-carbs').value) || 0,
+                fat: parseFloat(document.getElementById('custom-fat').value) || 0,
+            };
+            logFoodObject(food);
+            e.target.reset();
+        }
+
+        // Barcode Scanner Logic
+        function openScannerModal() {
+            const m = document.getElementById('scanner-modal');
+            m.classList.remove('hidden');
+            m.classList.add('flex');
+            document.getElementById('barcode-result').classList.add('hidden');
+            document.getElementById('manual-barcode-input').value = '';
+            startCameraScanner();
+        }
+
+        function closeScannerModal() {
+            stopCameraScanner();
+            const m = document.getElementById('scanner-modal');
+            m.classList.add('hidden');
+            m.classList.remove('flex');
+        }
+
+        function startCameraScanner() {
+            const statusEl = document.getElementById('scanner-status');
+            statusEl.textContent = "Requesting camera access...";
+            statusEl.classList.remove('hidden');
+
+            try {
+                if (!html5QrcodeScanner) {
+                    html5QrcodeScanner = new Html5Qrcode("reader");
+                }
+                html5QrcodeScanner.start(
+                    { facingMode: "environment" },
+                    { fps: 10, qrbox: { width: 250, height: 140 } },
+                    (decodedText) => {
+                        stopCameraScanner();
+                        lookupBarcode(decodedText);
+                    },
+                    () => {} // ignore frame errors
+                ).then(() => {
+                    statusEl.classList.add('hidden');
+                }).catch(err => {
+                    statusEl.textContent = "Camera unavailable or permission denied. Use manual input or quick test buttons below.";
+                });
+            } catch (e) {
+                statusEl.textContent = "Camera scanner unavailable. Use manual input below.";
+            }
+        }
+
+        function stopCameraScanner() {
+            if (html5QrcodeScanner) {
+                try {
+                    html5QrcodeScanner.stop().catch(() => {});
+                } catch (e) {}
+            }
+        }
+
+        function handleManualBarcode() {
+            const code = document.getElementById('manual-barcode-input').value.trim();
+            if (code) lookupBarcode(code);
+        }
+
+        async function lookupBarcode(barcode) {
+            const resBox = document.getElementById('barcode-result');
+            resBox.classList.remove('hidden');
+            resBox.className = "rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-600 text-center";
+            resBox.innerHTML = `Looking up barcode <strong>${barcode}</strong>...`;
+
+            try {
+                const resp = await fetch(`https://world.openfoodfacts.org/api/v0/product/${barcode}.json`);
+                const data = await resp.json();
+
+                if (data.status === 1 && data.product) {
+                    const p = data.product;
+                    const n = p.nutriments || {};
+                    const name = p.product_name || "Unknown Product";
+                    const serving = p.serving_size || "100g";
+                    const calories = Math.round(n['energy-kcal_serving'] || n['energy-kcal_100g'] || n['energy-kcal'] || 0);
+                    const protein = Math.round((n.proteins_serving || n.proteins_100g || 0) * 10) / 10;
+                    const carbs = Math.round((n.carbohydrates_serving || n.carbohydrates_100g || 0) * 10) / 10;
+                    const fat = Math.round((n.fat_serving || n.fat_100g || 0) * 10) / 10;
+
+                    lastScannedProduct = { name, serving, calories, protein, carbs, fat };
+
+                    resBox.className = "rounded-xl border border-emerald-200 bg-emerald-50 p-4 space-y-3 text-left";
+                    resBox.innerHTML = `
+                        <div>
+                            <div class="text-xs font-semibold text-emerald-700 uppercase tracking-wider">Product Found</div>
+                            <div class="font-bold text-slate-900 text-base mt-0.5">${name}</div>
+                            <div class="text-xs text-slate-600 mt-1">${serving} • <strong>${calories} kcal</strong> (P:${protein}g C:${carbs}g F:${fat}g)</div>
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <select id="scanned-meal-select" class="bg-white border border-emerald-200 rounded-lg px-2.5 py-2 text-xs font-semibold text-slate-700">
+                                <option value="breakfast">Breakfast</option>
+                                <option value="lunch">Lunch</option>
+                                <option value="dinner">Dinner</option>
+                                <option value="snacks" selected>Snacks</option>
+                            </select>
+                            <button onclick="addScannedProduct()" class="flex-1 bg-emerald-500 hover:bg-emerald-600 text-white font-semibold text-xs py-2.5 rounded-lg transition">
+                                Add to Log
+                            </button>
+                        </div>
+                    `;
+                } else {
+                    resBox.className = "rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700 text-center";
+                    resBox.innerHTML = `Product not found for barcode <strong>${barcode}</strong>.`;
+                }
+            } catch (err) {
+                resBox.className = "rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700 text-center";
+                resBox.innerHTML = `Network error while contacting Open Food Facts API.`;
+            }
+        }
+
+        function addScannedProduct() {
+            if (!lastScannedProduct) return;
+            const meal = document.getElementById('scanned-meal-select').value;
+            logFoodObject(lastScannedProduct, meal);
+            closeScannerModal();
+        }
+
+        // Settings Modal
+        function openSettingsModal() {
+            document.getElementById('goal-calories').value = appState.goals.calories;
+            document.getElementById('goal-protein').value = appState.goals.protein;
+            document.getElementById('goal-carbs').value = appState.goals.carbs;
+            document.getElementById('goal-fat').value = appState.goals.fat;
+            const isMl = appState.waterUnit === 'ml';
+            document.getElementById('settings-water-unit').textContent = appState.waterUnit;
+            document.getElementById('goal-water').value = Math.round(isMl ? appState.goals.waterOz * OZ_TO_ML : appState.goals.waterOz);
+            const m = document.getElementById('settings-modal');
+            m.classList.remove('hidden');
+            m.classList.add('flex');
+        }
+
+        function closeSettingsModal() {
+            const m = document.getElementById('settings-modal');
+            m.classList.add('hidden');
+            m.classList.remove('flex');
+        }
+
+        function saveSettings(e) {
+            e.preventDefault();
+            appState.goals.calories = parseInt(document.getElementById('goal-calories').value, 10) || 2000;
+            appState.goals.protein = parseInt(document.getElementById('goal-protein').value, 10) || 150;
+            appState.goals.carbs = parseInt(document.getElementById('goal-carbs').value, 10) || 200;
+            appState.goals.fat = parseInt(document.getElementById('goal-fat').value, 10) || 65;
+            const waterVal = parseFloat(document.getElementById('goal-water').value) || 64;
+            appState.goals.waterOz = appState.waterUnit === 'ml' ? waterVal / OZ_TO_ML : waterVal;
+            saveState();
+            renderAll();
+            closeSettingsModal();
+            showToast("Goals updated!");
+        }
+
+        // Initialize App
+        window.addEventListener('DOMContentLoaded', () => {
+            renderAll();
+        });
+
+        // PWA Install Prompt Handling
+        let deferredInstallPrompt = null;
+
+        window.addEventListener('beforeinstallprompt', (e) => {
+            e.preventDefault();
+            deferredInstallPrompt = e;
+            const headerBtn = document.getElementById('install-app-btn');
+            const settingsBtn = document.getElementById('settings-install-btn');
+            if (headerBtn) {
+                headerBtn.classList.remove('hidden');
+                headerBtn.classList.add('flex');
+            }
+            if (settingsBtn) {
+                settingsBtn.classList.remove('hidden');
+                settingsBtn.classList.add('flex');
+            }
+            if (typeof lucide !== 'undefined') lucide.createIcons();
+        });
+
+        window.addEventListener('appinstalled', () => {
+            deferredInstallPrompt = null;
+            const headerBtn = document.getElementById('install-app-btn');
+            const settingsBtn = document.getElementById('settings-install-btn');
+            if (headerBtn) {
+                headerBtn.classList.add('hidden');
+                headerBtn.classList.remove('flex');
+            }
+            if (settingsBtn) {
+                settingsBtn.classList.add('hidden');
+                settingsBtn.classList.remove('flex');
+            }
+            showToast("NutriTrack installed!");
+        });
+
+        async function triggerInstallPrompt() {
+            if (!deferredInstallPrompt) return;
+            deferredInstallPrompt.prompt();
+            const { outcome } = await deferredInstallPrompt.userChoice;
+            if (outcome === 'accepted') {
+                deferredInstallPrompt = null;
+            }
+        }
+    </script>
+
+    <!-- Service Worker Registration -->
+    <script>
+      if ('serviceWorker' in navigator) {
+        window.addEventListener('load', () => {
+          navigator.serviceWorker.register('./sw.js').catch((err) => {
+            console.log('Service worker registration failed:', err);
+          });
+        });
+      }
+    </script>
+</body>
+</html>
